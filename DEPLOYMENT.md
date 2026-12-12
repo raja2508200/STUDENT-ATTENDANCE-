@@ -6,6 +6,14 @@ Local development still supports SQLite. Existing local data is not uploaded by 
 
 ## 1. Create an online database
 
+This repository is now linked locally to the existing Neon project
+[`steep-brook-77520114`](https://console.neon.tech/app/projects/steep-brook-77520114/)
+in organization `org-square-credit-56075503`, on branch `production`.
+Its credentials are stored in ignored `.env.local` and the local backend's `.env`.
+Use this existing project instead of creating another one. For Vercel, copy its
+pooled connection string privately into the production `DATABASE_URL` setting;
+local linking does not automatically set Vercel environment variables.
+
 1. Sign in at https://console.neon.tech using your own account.
 2. Create a project named `student-attendance`. Choose a region close to your users
    and select the same region for the Vercel function when available.
