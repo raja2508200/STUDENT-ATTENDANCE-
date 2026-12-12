@@ -1,0 +1,12 @@
+Flask>=3.1,<4
+flask-cors>=5,<7
+python-dotenv>=1,<2
+cryptography>=44
+google-api-python-client>=2.160,<3
+google-auth-oauthlib>=1.2,<2
+pandas>=2.2,<4
+openpyxl>=3.1,<4
+email-validator>=2.2,<3
+waitress>=3,<4
+pytest>=8,<10
+tzdata
