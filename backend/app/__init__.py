@@ -23,16 +23,32 @@ def create_app(test_db=None):
         db = test_db
         app.config['TESTING'] = True
     else:
-        filename = Path(os.getenv('SQLITE_PATH', 'data/classroom.sqlite3'))
-        if not filename.is_absolute():
-            filename = Path(__file__).resolve().parents[1] / filename
-        db = Database(filename)
+        if os.getenv('DATABASE_URL'):
+            from .postgres_storage import PostgresDatabase
+            db = PostgresDatabase(os.environ['DATABASE_URL'])
+        else:
+            if os.getenv('VERCEL'):
+                raise RuntimeError('Set DATABASE_URL to a hosted PostgreSQL URL on Vercel.')
+            filename = Path(os.getenv('SQLITE_PATH', 'data/classroom.sqlite3'))
+            if not filename.is_absolute():
+                filename = Path(__file__).resolve().parents[1] / filename
+            db = Database(filename)
     app.extensions['db'] = db
     indexes(db)
+    if os.getenv('DATABASE_URL') and test_db is None:
+        db.close()
+        @app.teardown_appcontext
+        def close_database(error=None):
+            db.close()
+        import psycopg
+        @app.errorhandler(psycopg.Error)
+        def postgres_error(exc):
+            app.logger.exception('PostgreSQL operation failed')
+            return jsonify(error={'message': 'Database unavailable. Retry shortly.'}), 503
     CORS(app, origins=[os.getenv('FRONTEND_URL','http://localhost:5173')], supports_credentials=True)
     @app.before_request
     def security():
-        if request.method == 'OPTIONS' or request.path in ('/api/auth/login','/api/auth/csrf','/api/health'):
+        if request.method == 'OPTIONS' or request.path in ('/api/auth/login','/api/auth/csrf','/api/auth/setup','/api/health'):
             return
         if not session.get('userId'):
             return jsonify(error={'message': 'Please sign in.'}), 401

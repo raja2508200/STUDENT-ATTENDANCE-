@@ -11,3 +11,5 @@ backend/data/
 *.sqlite3
 *.sqlite3-wal
 *.sqlite3-shm
+pytest-cache-files-*/
+.vercel/

@@ -1,6 +1,12 @@
 # Classroom — Student Attendance & Test Management
 
-React 19 / Vite / Tailwind dashboard, Flask REST API, SQLite, real Google Forms API, Recharts, and Pandas/OpenPyXL reports. The database starts empty. No mock data or fallback storage is used by the application.
+React 19 / Vite / Tailwind dashboard, Flask REST API, SQLite for local use or hosted PostgreSQL for Vercel, real Google Forms API, Recharts, and Pandas/OpenPyXL reports. A new database starts empty. No mock data or fallback storage is used by the application.
+
+## Online hosting with Vercel
+
+Follow [DEPLOYMENT.md](DEPLOYMENT.md) to deploy the React frontend and Flask API
+with persistent hosted PostgreSQL and create the first account in your browser.
+`DATABASE_URL` selects PostgreSQL; local development continues to use SQLite by default.
 
 ## Windows setup
 

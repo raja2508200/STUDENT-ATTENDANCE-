@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Create attendance account</title>
+<style>body{font:16px system-ui;background:#f3f5f9;margin:0;padding:30px}main{max-width:440px;margin:40px auto;background:white;padding:28px;border-radius:16px}label{display:block;margin-top:18px}input,button{box-sizing:border-box;width:100%;padding:12px;margin-top:6px;font:inherit}button{margin-top:24px;background:#2455d6;color:white;border:0;border-radius:8px}#status{line-height:1.5}</style>
+<main><h1>Create your account</h1><p>Use the setup token saved in your Vercel environment variables. This works only before the first account is created.</p>
+<form id="setup"><label>Setup token<input name="token" type="password" required autocomplete="off"></label><label>Login email<input name="email" type="email" required autocomplete="username"></label><label>Password (at least 12 characters)<input name="password" type="password" required minlength="12" autocomplete="new-password"></label><button>Create account</button></form><p id="status" role="status"></p><a href="/">Open attendance app</a></main>
+<script>
+document.getElementById('setup').addEventListener('submit',async event=>{
+event.preventDefault();const form=event.target;const button=form.querySelector('button');const status=document.getElementById('status');button.disabled=true;status.textContent='Creating account…';
+try{const response=await fetch('/api/auth/setup',{method:'POST',headers:{'Content-Type':'application/json','X-Setup-Token':form.elements.token.value},body:JSON.stringify({email:form.elements.email.value,password:form.elements.password.value})});const result=await response.json();if(!response.ok)throw Error(result.error?.message||'Setup failed');form.reset();form.hidden=true;status.textContent='Account created. Open the attendance app and sign in. Remove SETUP_TOKEN from Vercel and redeploy.';}catch(error){status.textContent=error.message;}finally{button.disabled=false;}});
+</script></html>

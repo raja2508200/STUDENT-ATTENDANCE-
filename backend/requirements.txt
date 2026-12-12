@@ -10,3 +10,4 @@ email-validator>=2.2,<3
 waitress>=3,<4
 pytest>=8,<10
 tzdata
+psycopg[binary]>=3.2,<4

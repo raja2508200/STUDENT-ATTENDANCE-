@@ -37,6 +37,8 @@ pycparser==3.12
 Pygments==2.21.0
 pyparsing==3.3.3
 pytest==9.2.0
+psycopg==3.3.10
+psycopg-binary==3.3.10
 python-dateutil==4.0.0
 python-dotenv==1.2.4
 pytz==2026.6

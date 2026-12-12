@@ -35,6 +35,24 @@ def csrf():
     session.setdefault('csrf', secrets.token_urlsafe(32))
     return ok({'csrfToken':session['csrf']})
 
+@api.post('/auth/setup')
+def setup_account():
+    configured = os.getenv('SETUP_TOKEN', '')
+    supplied = request.headers.get('X-Setup-Token', '')
+    if len(configured) < 32 or not secrets.compare_digest(configured, supplied):
+        return jsonify(error={'message':'Setup is disabled or the setup token is incorrect.'}), 403
+    data = body()
+    email = text(data, 'email').lower()
+    password = str(data.get('password', ''))
+    if len(password) < 12:
+        raise Invalid('Use a password of at least 12 characters.')
+    password_hash = generate_password_hash(password)
+    with db().transaction():
+        if db().users.count_documents({}):
+            return jsonify(error={'message':'An account already exists. Sign in instead.'}), 409
+        db().users.insert_one(dict(userId=uid(),email=email,passwordHash=password_hash,role='trainer',createdAt=now()))
+    return ok({'created': True}, 201)
+
 @api.post('/auth/login')
 def login():
     data=body()
@@ -228,9 +246,9 @@ def upload_test_file(tid):
     filename = secure_filename(upload.filename)
     if not filename:
         raise Invalid('Choose a file with a valid filename.')
-    content = upload.read(10*1024*1024+1)
-    if not content or len(content) > 10*1024*1024:
-        raise Invalid('Choose a nonempty file up to 10 MB.')
+    content = upload.read(4*1024*1024+1)
+    if not content or len(content) > 4*1024*1024:
+        raise Invalid('Choose a nonempty file up to 4 MB.')
     record = dict(fileId=uid(),testId=tid,filename=filename,size=len(content),createdAt=now())
     with db().transaction():
         db().test_files.insert_one(dict(record,content=base64.b64encode(content).decode('ascii')))

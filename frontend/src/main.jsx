@@ -1,4 +1,4 @@
-﻿import React, {useEffect,useState} from 'react';
+import React, {useEffect,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {LayoutDashboard,Users,ClipboardCheck,FileCheck2,BarChart3,Settings,GraduationCap,Trash2,Plus,Search,LogOut,Link,RefreshCw,ExternalLink,Copy,Check,Menu,X,Download,CalendarDays,ChevronRight} from 'lucide-react';
 import {ResponsiveContainer,BarChart,Bar,XAxis,YAxis,Tooltip,CartesianGrid,LineChart,Line,Legend} from 'recharts';
@@ -110,7 +110,7 @@ function Tests({batch,notify,run,busy,version,reload}){
 function TestFiles({test,notify,run,busy}){
  const [version,setVersion]=useState(0),[file,setFile]=useState(null);
  const [files]=useData(`/tests/${test.testId}/files`,[test.testId,version],notify);
- return <section className="panel"><h3>{test.testName} - Files</h3><p className="muted">Save test papers and supporting files. Maximum 10 MB per file.</p><form onSubmit={e=>{e.preventDefault();const form=e.currentTarget;run(async()=>{if(!file)throw new Error('Select a file first.');const body=new FormData();body.append('file',file);await api(`/tests/${test.testId}/files`,{method:'POST',body});setFile(null);form.reset();setVersion(v=>v+1);notify('Test file saved.')})}}><div className="button-row"><input type="file" aria-label={`File for ${test.testName}`} required onChange={e=>setFile(e.target.files[0]||null)}/><Button disabled={busy||!file}>Save file</Button></div></form>{files?.map(f=><p key={f.fileId}><a href={`/api/tests/${test.testId}/files/${f.fileId}`}>{f.filename}</a> <small>{Math.ceil(f.size/1024)} KB</small></p>)}</section>
+ return <section className="panel"><h3>{test.testName} - Files</h3><p className="muted">Save test papers and supporting files. Maximum 4 MB per file.</p><form onSubmit={e=>{e.preventDefault();const form=e.currentTarget;run(async()=>{if(!file)throw new Error('Select a file first.');if(file.size>4*1024*1024)throw new Error('Choose a file up to 4 MB.');const body=new FormData();body.append('file',file);await api(`/tests/${test.testId}/files`,{method:'POST',body});setFile(null);form.reset();setVersion(v=>v+1);notify('Test file saved.')})}}><div className="button-row"><input type="file" aria-label={`File for ${test.testName}`} required onChange={e=>setFile(e.target.files[0]||null)}/><Button disabled={busy||!file}>Save file</Button></div></form>{files?.map(f=><p key={f.fileId}><a href={`/api/tests/${test.testId}/files/${f.fileId}`}>{f.filename}</a> <small>{Math.ceil(f.size/1024)} KB</small></p>)}</section>
 }
 
 function Reports({batch,notify,version}){
