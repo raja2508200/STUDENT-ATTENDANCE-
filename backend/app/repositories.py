@@ -14,6 +14,8 @@ def require(db, collection, identity, value):
 
 def indexes(db):
     for collection, keys in {
+        'learning_files': [('fileId', 1)],
+        'attendance_requests': [('studentId', 1), ('date', 1)],
         'test_files': [('fileId', 1)], 'users': [('email', 1)], 'batches': [('batchId', 1)],
         'students': [('studentId', 1)], 'tests': [('testId', 1)],
         'google_forms': [('formId', 1)], 'google_connections': [('userId', 1)],

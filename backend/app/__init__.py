@@ -52,6 +52,16 @@ def create_app(test_db=None):
             return
         if not session.get('userId'):
             return jsonify(error={'message': 'Please sign in.'}), 401
+        if session.get('studentId'):
+            student = db.students.find_one({'studentId': session['studentId'], 'status': 'active'})
+            if not student:
+                session.clear()
+                return jsonify(error={'message': 'Student account unavailable.'}), 401
+            if not (request.path.startswith('/api/portal') or request.path in ('/api/auth/me', '/api/auth/logout')):
+                return jsonify(error={'message': 'Admin access required.'}), 403
+            if request.method not in ('GET','HEAD') and not secrets.compare_digest(request.headers.get('X-CSRF-Token',''), session.get('csrf','missing')):
+                return jsonify(error={'message': 'Invalid CSRF token.'}), 403
+            return
         user = db.users.find_one({'userId': session['userId']})
         if not user or user.get('role') not in ('admin', 'trainer'):
             session.clear()

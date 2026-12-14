@@ -1,3 +1,18 @@
+# Database student portal update
+
+The default workflow uses the database; Google authorization is no longer needed for registration or the student portal. Legacy Google integration endpoints remain for compatibility.
+
+- Admin: create a batch, add students in Students or import an `.xlsx` workbook in Learning. Required headers are `fullName`, `email`, `mobileNumber`; format mobile numbers as text. Imports are atomic, with a maximum of 1000 rows.
+- Students use the same sign-in page: email as username and their saved mobile number as password. Existing active students can sign in immediately. Use the same mobile number when enrolling an email in multiple batches. Admin credentials take priority if an email is shared with an admin account.
+- Students see their current batches, assigned tests, notes, questions, homework, their submissions, and attendance. They upload homework or select a test when uploading an answer.
+- Admin uploads and downloads materials in Learning, edits file titles, deletes files, reviews submissions and approves/rejects attendance requests. Replace a question file by deleting it and uploading the revised file.
+- Approval marks the student Present. On a new class day, complete the remaining marks and save the Attendance register to include that day in finalized reports. Existing submitted attendance is corrected with an audit entry.
+- Files are stored in the database, limited to 3 MB each for this workflow. Batch deletion removes its learning files and requests.
+
+For the existing Vercel deployment, retain its `DATABASE_URL`, `FLASK_SECRET_KEY`, and cookie/origin settings. Deploy the updated repository using the existing Vercel project. New document collections and indexes initialize automatically; existing records remain. Back up the hosted database before production deployment. This local update does not itself publish to GitHub or Vercel.
+
+The older setup and feature documentation follows; Google configuration applies only to the legacy integration.
+
 # Classroom — Student Attendance & Test Management
 
 React 19 / Vite / Tailwind dashboard, Flask REST API, SQLite for local use or hosted PostgreSQL for Vercel, real Google Forms API, Recharts, and Pandas/OpenPyXL reports. A new database starts empty. No mock data or fallback storage is used by the application.

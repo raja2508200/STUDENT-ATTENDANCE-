@@ -68,18 +68,28 @@ def login():
         return jsonify(error={'message':'Too many attempts. Retry in 15 minutes.'}),429
     db().login_attempts.insert_one({'key':key,'createdAt':stamp})
     user=db().users.find_one({'email':email})
+    if not user:
+        matches = rows(db().students, {'email': email, 'status': 'active'})
+        if matches and all(secrets.compare_digest(s['mobileNumber'], str(data.get('password',''))) for s in matches):
+            session.clear()
+            session.update(userId=matches[0]['studentId'], studentId=matches[0]['studentId'], csrf=secrets.token_urlsafe(32))
+            session.permanent=True
+            return ok({'email':email,'role':'student','csrfToken':session['csrf']})
     valid=check_password_hash(user['passwordHash'] if user else generate_password_hash(secrets.token_hex(16)), str(data.get('password','')))
     if not user or not valid:
         return jsonify(error={'message':'Invalid email or password.'}),401
     session.clear()
     session.update(userId=user['userId'], csrf=secrets.token_urlsafe(32))
     session.permanent=True
-    return ok({'email':email,'csrfToken':session['csrf']})
+    return ok({'email':email,'role':user.get('role'),'csrfToken':session['csrf']})
 
 @api.get('/auth/me')
 def me():
+    if session.get('studentId'):
+        student=require(db(),'students','studentId',session['studentId'])
+        return ok({'email':student['email'],'role':'student','csrfToken':session['csrf']})
     user=require(db(),'users','userId',session['userId'])
-    return ok({'email':user['email'],'csrfToken':session['csrf']})
+    return ok({'email':user['email'],'role':user.get('role'),'csrfToken':session['csrf']})
 
 @api.post('/auth/logout')
 def logout():
@@ -115,6 +125,8 @@ def delete_batch(batch_id):
         for collection in ('attendance', 'class_days', 'students', 'tests', 'google_forms'):
             database[collection].delete_many({'batchId': batch_id})
         database.batches.delete_many({'batchId': batch_id})
+        database.learning_files.delete_many({'batchId': batch_id})
+        database.attendance_requests.delete_many({'batchId': batch_id})
         audit(database, session['userId'], 'batch.delete', batch, None)
     return ok({'deletedBatchId': batch_id})
 
@@ -183,6 +195,7 @@ def delete_student(sid):
                 database.class_days.update_one({'batchId': calendar['batchId'], 'date': calendar['date']},
                     {'$set': {'participantIds': [p for p in calendar['participantIds'] if p != sid]}})
         database.students.delete_many({'studentId': sid})
+        database.attendance_requests.delete_many({'studentId': sid})
         audit(database, session['userId'], 'student.delete', student, None)
     return ok({'deletedStudentId': sid})
 
@@ -409,3 +422,139 @@ def resolve_google_review(fid,rid):
 def google_error(exc):
     current_app.logger.exception('Google operation failed')
     return jsonify(error={'message':'Google rejected the operation. Reconnect your account; verify Forms API is enabled, OAuth scopes are approved, and Workspace responder restrictions allow the form. Any imported records are retained.'}),502
+
+# Database-only learning portal. Files remain persistent on serverless hosts.
+def portal_students():
+    student = require(db(), 'students', 'studentId', session['studentId'])
+    return rows(db().students, {'email': student['email'], 'status': 'active'})
+
+def portal_batches():
+    return {s['batchId'] for s in portal_students()}
+
+def file_metadata(record):
+    return {k:v for k,v in record.items() if k not in ('content','_id')}
+
+@api.post('/students/import')
+def import_students():
+    from openpyxl import load_workbook
+    upload=request.files.get('file')
+    batch=request.form.get('batchId','')
+    require(db(),'batches','batchId',batch)
+    if not upload or not upload.filename.lower().endswith('.xlsx'):
+        raise Invalid('Upload an .xlsx workbook with fullName, email, mobileNumber columns. Format mobile numbers as text.')
+    try:
+        workbook=load_workbook(upload, read_only=True, data_only=True)
+        sheet=workbook.active
+        entries=sheet.iter_rows(values_only=True)
+        headers=[str(v or '').strip() for v in next(entries)]
+        if not {'fullName','email','mobileNumber'}.issubset(headers):
+            raise Invalid('Required columns: fullName, email, mobileNumber.')
+        imported=[]
+        with db().transaction():
+            for number, row in enumerate(entries,2):
+                if number>1001: raise Invalid('Import at most 1000 students at once.')
+                if not any(v is not None for v in row): continue
+                data={key:str(value).strip() if value is not None else '' for key,value in zip(headers,row)}
+                try: imported.append(add_student(db(),dict(data,batchId=batch)))
+                except Invalid as exc: raise Invalid(f'Row {number}: {exc}')
+        workbook.close()
+    except Invalid: raise
+    except (ValueError, KeyError, zipfile.BadZipFile): raise Invalid('Invalid Excel workbook.')
+    return ok({'imported':len(imported)},201)
+
+@api.get('/portal')
+def portal():
+    students=portal_students(); batches=portal_batches()
+    return ok(dict(students=students,batches=[b for b in rows(db().batches) if b['batchId'] in batches],
+        tests=[t for t in rows(db().tests) if t['batchId'] in batches],
+        files=[file_metadata(f) for f in rows(db().learning_files) if f['batchId'] in batches and (f['kind']!='submission' or f.get('email')==students[0]['email'])],
+        requests=[r for r in rows(db().attendance_requests) if r['email']==students[0]['email']],
+        attendance=[a for a in rows(db().attendance) if a['studentId'] in {s['studentId'] for s in students}]))
+
+@api.route('/learning/files',methods=['GET','POST'])
+@api.post('/portal/files')
+def learning_files():
+    if request.method=='GET':
+        return ok([file_metadata(f) for f in rows(db().learning_files,{'batchId':request.args.get('batchId')})])
+    batch=request.form.get('batchId',''); require(db(),'batches','batchId',batch)
+    student=bool(session.get('studentId'))
+    if student and batch not in portal_batches(): return jsonify(error={'message':'Batch access denied.'}),403
+    kind='submission' if student else request.form.get('kind','notes')
+    if kind not in ('notes','questions','homework','submission'): raise Invalid('Invalid file category.')
+    test_id=request.form.get('testId','')
+    if test_id and require(db(),'tests','testId',test_id)['batchId']!=batch: raise Invalid('Test belongs to a different batch.')
+    upload=request.files.get('file')
+    if not upload: raise Invalid('Select a file.')
+    filename=secure_filename(upload.filename or '')
+    content=upload.read(3*1024*1024+1)
+    if not filename or not content or len(content)>3*1024*1024: raise Invalid('Choose a nonempty file up to 3 MB.')
+    record=dict(fileId=uid(),batchId=batch,kind=kind,testId=test_id,title=request.form.get('title','')[:200],filename=filename,size=len(content),createdAt=now(),content=base64.b64encode(content).decode('ascii'))
+    if student: record['email']=portal_students()[0]['email']
+    db().learning_files.insert_one(record)
+    return ok(file_metadata(record),201)
+
+@api.get('/learning/files/<fid>')
+@api.get('/portal/files/<fid>')
+def learning_download(fid):
+    record=require(db(),'learning_files','fileId',fid)
+    if session.get('studentId') and (record['batchId'] not in portal_batches() or (record['kind']=='submission' and record.get('email')!=portal_students()[0]['email'])):
+        return jsonify(error={'message':'File access denied.'}),403
+    return send_file(io.BytesIO(base64.b64decode(record['content'])),mimetype='application/octet-stream',as_attachment=True,download_name=record['filename'])
+
+@api.delete('/learning/files/<fid>')
+def learning_delete(fid):
+    require(db(),'learning_files','fileId',fid)
+    db().learning_files.delete_many({'fileId':fid})
+    return ok({'deleted':True})
+
+@api.patch('/learning/files/<fid>')
+def learning_update(fid):
+    require(db(),'learning_files','fileId',fid)
+    db().learning_files.update_one({'fileId':fid},{'$set':{'title':text(body(),'title')}})
+    return ok({'updated':True})
+
+@api.post('/portal/attendance-requests')
+def attendance_request():
+    data=body(); batch=text(data,'batchId'); date=day(data.get('date'))
+    student=next((s for s in portal_students() if s['batchId']==batch),None)
+    if not student or not eligible(student,batch,date) or date>today(): raise Invalid('Select an eligible class date.')
+    with db().transaction():
+        if db().attendance_requests.find_one({'studentId':student['studentId'],'date':date}): raise Invalid('A request already exists for this date.')
+        record=dict(requestId=uid(),studentId=student['studentId'],email=student['email'],fullName=student['fullName'],batchId=batch,date=date,status='pending',createdAt=now())
+        db().attendance_requests.insert_one(record)
+    return ok(record,201)
+
+@api.get('/attendance-requests')
+def attendance_requests():
+    return ok(rows(db().attendance_requests,{'batchId':request.args.get('batchId')}))
+
+@api.patch('/attendance-requests/<rid>')
+def review_attendance(rid):
+    status=body().get('status')
+    if status not in ('approved','rejected'): raise Invalid('Approve or reject the request.')
+    with db().transaction():
+        record=require(db(),'attendance_requests','requestId',rid)
+        if record['status']!='pending': raise Invalid('Request already reviewed.')
+        if status=='approved':
+            batch,date=record['batchId'],record['date']
+            calendar=db().class_days.find_one({'batchId':batch,'date':date}) or {}
+            if calendar.get('kind','class') not in ('class','test') or calendar.get('lockedAt'):
+                raise Invalid('Attendance is unavailable for this date. Retry after the current submission.')
+            if record['studentId'] not in {s['studentId'] for s in roster(db(),batch,date)}:
+                raise Invalid('Student is not eligible for this class.')
+            if calendar.get('submittedAt'):
+                marks={a['studentId']:a['status'] for a in rows(db().attendance,{'batchId':batch,'attendanceDate':date})}
+                marks[record['studentId']]='present'
+                save_attendance(db(),dict(batchId=batch,date=date,marks=marks,confirmOverwrite=True,reason='Admin approved attendance request '+rid),session['userId'])
+            else:
+                db().attendance.update_one({'batchId':batch,'attendanceDate':date,'studentId':record['studentId']},{'$set':dict(status='present',updatedAt=now(),updatedBy=session['userId'])},upsert=True)
+                db().class_days.update_one({'batchId':batch,'date':date},{'$setOnInsert':dict(kind='class',version=0)},upsert=True)
+        db().attendance_requests.update_one({'requestId':rid},{'$set':dict(status=status,reviewedBy=session['userId'],reviewedAt=now())})
+        audit(db(),session['userId'],'attendance.request.'+status,record,dict(record,status=status))
+    return ok({'status':status})
+
+@api.patch('/batches/<bid>')
+def rename_batch(bid):
+    require(db(),'batches','batchId',bid)
+    db().batches.update_one({'batchId':bid},{'$set':{'name':text(body(),'name')}})
+    return ok(require(db(),'batches','batchId',bid))
