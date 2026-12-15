@@ -36,8 +36,8 @@ def test_one_private_batch_email(client, batch, student, smtp):
     assert student['fullName'] in message.get_content()
     assert other['fullName'] not in message.get_content()
     assert '2020-01-02' in message.get_content()
-    assert message['To'] == 'teacher@example.com' and message['Bcc'] is None
-    assert connection.send_message.call_args.kwargs['to_addrs'] == ['asha@example.com', 'other@example.com']
+    assert message['To'] == 'undisclosed-recipients:;' and message['Bcc'] is None
+    assert connection.send_message.call_args.kwargs['to_addrs'] == ['asha@example.com']
     connection.starttls.assert_called_once()
     corrected = submit(client, batch, student, confirmOverwrite=True, reason='Correction',
                        marks={student['studentId']: 'present', other['studentId']: 'present'})

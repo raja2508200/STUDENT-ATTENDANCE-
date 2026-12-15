@@ -6,7 +6,6 @@ from email.message import EmailMessage
 from email.utils import formataddr, formatdate, make_msgid
 
 from .models import now, today
-from .services import eligible
 
 
 def send_attendance_email(db, batch_id, date, attendance, logger):
@@ -30,8 +29,8 @@ def send_attendance_email(db, batch_id, date, attendance, logger):
         elif not attendance['absent']:
             status = 'no_absences'
         else:
-            recipients = sorted({s['email'] for s in db.students.find({})
-                                 if s.get('status') == 'active' and eligible(s, batch_id, date)})
+            recipients = sorted({s['email'].strip().lower() for s in attendance['absent']
+                                 if s.get('email', '').strip()})
             if not recipients:
                 status = 'no_recipients'
             else:
@@ -40,7 +39,7 @@ def send_attendance_email(db, batch_id, date, attendance, logger):
                 message = EmailMessage()
                 message['Subject'] = "Class Absence - Attendance Reminder"
                 message['From'] = formataddr(('K.RAJA -PYTHON TRAINER', sender))
-                message['To'] = sender
+                message['To'] = 'undisclosed-recipients:;'
                 message['Date'] = formatdate(localtime=False)
                 message['Message-ID'] = make_msgid()
                 session_label = "today's" if date == today() else f"the {date}"

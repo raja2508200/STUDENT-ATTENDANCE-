@@ -450,17 +450,24 @@ def import_students():
         if not {'fullName','email','mobileNumber'}.issubset(headers):
             raise Invalid('Required columns: fullName, email, mobileNumber.')
         imported=[]
+        skipped=0
         with db().transaction():
+            emails={s['email'].strip().lower() for s in db().students.find({})}
             for number, row in enumerate(entries,2):
                 if number>1001: raise Invalid('Import at most 1000 students at once.')
                 if not any(v is not None for v in row): continue
                 data={key:str(value).strip() if value is not None else '' for key,value in zip(headers,row)}
+                email=data.get('email','').strip().lower()
+                if email and email in emails:
+                    skipped+=1
+                    continue
                 try: imported.append(add_student(db(),dict(data,batchId=batch)))
                 except Invalid as exc: raise Invalid(f'Row {number}: {exc}')
+                emails.add(imported[-1]['email'])
         workbook.close()
     except Invalid: raise
     except (ValueError, KeyError, zipfile.BadZipFile): raise Invalid('Invalid Excel workbook.')
-    return ok({'imported':len(imported)},201)
+    return ok({'imported':len(imported),'skipped':skipped},201)
 
 @api.get('/portal')
 def portal():
