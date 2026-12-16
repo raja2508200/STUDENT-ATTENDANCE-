@@ -162,23 +162,24 @@ def test_delete_batch(client, batch, student, app):
     db.attendance.insert_one({'batchId': batch, 'studentId': student['studentId'], 'attendanceDate': today()})
     db.class_days.insert_one({'batchId': batch, 'date': today()})
     path = '/api/batches/' + batch
-    assert client.delete(path, json={'confirmName': 'wrong'}).status_code == 422
+    for confirmation in ({}, {'confirmDelete': False}, {'confirmDelete': 'true'}):
+        assert client.delete(path, json=confirmation).status_code == 422
     assert db.students.count_documents({}) == 1
-    assert client.delete(path, json={'confirmName': 'Python A'}, headers={'X-CSRF-Token': 'bad'}).status_code == 403
-    assert client.delete(path, json={'confirmName': ' Python A '}).status_code == 200
+    assert client.delete(path, json={'confirmDelete': True}, headers={'X-CSRF-Token': 'bad'}).status_code == 403
+    assert client.delete(path, json={'confirmDelete': True}).status_code == 200
     for name in ('students', 'tests', 'student_test_status', 'attendance', 'class_days', 'google_forms', 'google_sync_state', 'google_response_reviews'):
         assert db[name].count_documents({}) == 0
     assert db.batches.find_one({'batchId': other})
     assert db.users.find_one({'userId': 'trainer'})
     assert db.audit_logs.count_documents({'action': 'batch.delete'}) == 1
-    assert client.delete(path, json={'confirmName': 'Python A'}).status_code == 422
+    assert client.delete(path, json={'confirmDelete': True}).status_code == 422
 
 
 def test_delete_batch_preserves_transferred_students(client, batch, student, app):
     db = app.extensions['db']
     history = student['enrollmentHistory'] + [{'batchId': 'other', 'start': today(), 'end': None}]
     db.students.update_one({'studentId': student['studentId']}, {'$set': {'enrollmentHistory': history}})
-    assert client.delete('/api/batches/' + batch, json={'confirmName': 'Python A'}).status_code == 409
+    assert client.delete('/api/batches/' + batch, json={'confirmDelete': True}).status_code == 409
     assert db.batches.find_one({'batchId': batch})
     assert db.students.find_one({'studentId': student['studentId']})
 
@@ -188,6 +189,6 @@ def test_delete_batch_rolls_back_on_failure(client, batch, student, app, monkeyp
     def fail(*args, **kwargs):
         raise RuntimeError('Audit failed')
     monkeypatch.setattr(routes, 'audit', fail)
-    assert client.delete('/api/batches/' + batch, json={'confirmName': 'Python A'}).status_code == 500
+    assert client.delete('/api/batches/' + batch, json={'confirmDelete': True}).status_code == 500
     assert app.extensions['db'].batches.find_one({'batchId': batch})
     assert app.extensions['db'].students.find_one({'studentId': student['studentId']})
