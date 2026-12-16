@@ -110,7 +110,8 @@ def delete_batch(batch_id):
     database = db()
     with database.transaction():
         batch = require(database, 'batches', 'batchId', batch_id)
-        if body().get('confirmName') != batch['name']:
+        confirmation = body().get('confirmName')
+        if not isinstance(confirmation, str) or confirmation.strip() != batch['name'].strip():
             raise Invalid('Type the exact batch name to confirm deletion.')
         students = [s for s in rows(database.students) if s['batchId'] == batch_id or
                     any(h['batchId'] == batch_id for h in s.get('enrollmentHistory', []))]

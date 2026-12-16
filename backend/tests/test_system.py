@@ -165,7 +165,7 @@ def test_delete_batch(client, batch, student, app):
     assert client.delete(path, json={'confirmName': 'wrong'}).status_code == 422
     assert db.students.count_documents({}) == 1
     assert client.delete(path, json={'confirmName': 'Python A'}, headers={'X-CSRF-Token': 'bad'}).status_code == 403
-    assert client.delete(path, json={'confirmName': 'Python A'}).status_code == 200
+    assert client.delete(path, json={'confirmName': ' Python A '}).status_code == 200
     for name in ('students', 'tests', 'student_test_status', 'attendance', 'class_days', 'google_forms', 'google_sync_state', 'google_response_reviews'):
         assert db[name].count_documents({}) == 0
     assert db.batches.find_one({'batchId': other})
