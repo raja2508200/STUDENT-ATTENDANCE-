@@ -19,6 +19,7 @@ def send_attendance_email(db, batch_id, date, attendance, logger):
         return {'status': saved.get('emailStatus', 'skipped')}
 
     status = 'failed'
+    stage = 'configuration'
     try:
         host = os.getenv('SMTP_HOST', '')
         sender = os.getenv('SMTP_FROM', '')
@@ -35,7 +36,8 @@ def send_attendance_email(db, batch_id, date, attendance, logger):
                 status = 'no_recipients'
             else:
                 batch = db.batches.find_one({'batchId': batch_id})
-                names = '\n'.join('- ' + s['fullName'] for s in attendance['absent'])
+                names = '\n'.join('- ' + s['fullName'] for s in
+                                  sorted(attendance['absent'], key=lambda s: s['fullName'].casefold()))
                 message = EmailMessage()
                 message['Subject'] = "Class Absence - Attendance Reminder"
                 message['From'] = formataddr(('K.RAJA -PYTHON TRAINER', sender))
@@ -53,15 +55,25 @@ def send_attendance_email(db, batch_id, date, attendance, logger):
                     "and complete the missed topics.\n\n"
                     "Best Regards,\nPython Trainer\nK.Raja\n")
                 # One message, private recipient envelope; no student addresses in headers.
+                stage = 'connect'
                 with smtplib.SMTP(host, int(os.getenv('SMTP_PORT', '587')), timeout=20) as smtp:
+                    stage = 'greeting'
                     smtp.ehlo()
+                    stage = 'starttls'
                     smtp.starttls(context=ssl.create_default_context())
+                    stage = 'encrypted_greeting'
                     smtp.ehlo()
+                    stage = 'authentication'
                     smtp.login(username, password)
+                    stage = 'send'
                     refused = smtp.send_message(message, from_addr=sender, to_addrs=recipients)
                     status = 'partial' if refused else 'sent'
+                    stage = 'quit'
     except Exception as exc:
         # Do not log credentials, message contents, or raw SMTP errors.
-        logger.warning('Attendance email failed (%s)', type(exc).__name__)
+        code = getattr(exc, 'smtp_code', None)
+        code = code if isinstance(code, int) else None
+        logger.warning('Attendance email failed (%s, stage=%s, smtp_code=%s)',
+                       type(exc).__name__, stage, code)
     db.class_days.update_one(key, {'$set': {'emailStatus': status, 'emailUpdatedAt': now()}})
     return {'status': status}
