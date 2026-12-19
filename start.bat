@@ -27,6 +27,6 @@ start "Classroom Backend" /D "%~dp0backend" cmd.exe /d /k "..\.venv\Scripts\pyth
 start "Classroom Frontend" /D "%~dp0frontend" cmd.exe /d /k "npm.cmd run dev"
 
 echo Frontend and backend launched in separate windows.
-echo Open http://localhost:5173 once the frontend is ready.
+echo Open http://127.0.0.1:5000 once the frontend is ready.
 echo Press Ctrl+C in each server window to stop it.
 endlocal

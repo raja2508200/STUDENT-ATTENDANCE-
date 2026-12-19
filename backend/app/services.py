@@ -48,6 +48,21 @@ def save_attendance(db, data, actor, use_transactions=True):
     if date > today():
         raise Invalid('Attendance cannot be submitted for a future date.')
     class_day = db.class_days.find_one({'batchId': batch, 'date': date})
+    completed_notes = (class_day or {}).get('completedNotes', [])
+    if 'completedNoteIds' in data:
+        note_ids = data['completedNoteIds']
+        if not isinstance(note_ids, list) or any(not isinstance(n, str) for n in note_ids) or len(note_ids) != len(set(note_ids)):
+            raise Invalid('Select valid completed notes.')
+        saved_notes = {n['fileId']: n for n in completed_notes}
+        completed_notes = []
+        for fid in note_ids:
+            note = db.learning_files.find_one({'fileId': fid, 'batchId': batch, 'kind': 'notes'})
+            if note:
+                completed_notes.append(dict(fileId=fid, title=note.get('title') or note['filename'], filename=note['filename']))
+            elif fid in saved_notes:
+                completed_notes.append(saved_notes[fid])
+            else:
+                raise Invalid('Completed notes must belong to this batch and use the Notes category.')
     if class_day and class_day.get('kind') not in ('class', 'test'):
         raise Invalid('This is a holiday or non-class day.')
     students = roster(db, batch, date)
@@ -79,8 +94,8 @@ def save_attendance(db, data, actor, use_transactions=True):
         def persist(mongo_session=None):
             options={'session':mongo_session} if mongo_session else {}
             db.attendance.bulk_write(operations, ordered=True, **options)
-            audit(db, actor, 'attendance.save', previous, dict(batchId=batch, date=date, marks=marks), reason, mongo_session)
-            db.class_days.update_one({'batchId': batch, 'date': date}, {'$set': dict(submittedAt=stamp, **({'participantIds': list(marks)} if lock.get('kind') == 'test' else {})), '$inc': {'version': 1}}, **options)
+            audit(db, actor, 'attendance.save', previous, dict(batchId=batch, date=date, marks=marks, completedNotes=completed_notes), reason, mongo_session)
+            db.class_days.update_one({'batchId': batch, 'date': date}, {'$set': dict(submittedAt=stamp, completedNotes=completed_notes, **({'participantIds': list(marks)} if lock.get('kind') == 'test' else {})), '$inc': {'version': 1}}, **options)
         if use_transactions:
             with db.transaction():
                 persist()

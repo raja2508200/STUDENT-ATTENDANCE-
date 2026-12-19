@@ -3,6 +3,7 @@ import secrets
 import io
 import zipfile
 import base64
+import json
 from werkzeug.utils import secure_filename
 from copy import deepcopy
 from datetime import datetime, timezone, timedelta
@@ -492,9 +493,7 @@ def learning_files():
     if test_id and require(db(),'tests','testId',test_id)['batchId']!=batch: raise Invalid('Test belongs to a different batch.')
     upload=request.files.get('file')
     if not upload: raise Invalid('Select a file.')
-    filename=secure_filename(upload.filename or '')
-    content=upload.read(3*1024*1024+1)
-    if not filename or not content or len(content)>3*1024*1024: raise Invalid('Choose a nonempty file up to 3 MB.')
+    filename,content=learning_upload(upload)
     record=dict(fileId=uid(),batchId=batch,kind=kind,testId=test_id,title=request.form.get('title','')[:200],filename=filename,size=len(content),createdAt=now(),content=base64.b64encode(content).decode('ascii'))
     if student: record['email']=portal_students()[0]['email']
     db().learning_files.insert_one(record)
@@ -517,8 +516,29 @@ def learning_delete(fid):
 @api.patch('/learning/files/<fid>')
 def learning_update(fid):
     require(db(),'learning_files','fileId',fid)
-    db().learning_files.update_one({'fileId':fid},{'$set':{'title':text(body(),'title')}})
-    return ok({'updated':True})
+    multipart=request.mimetype=='multipart/form-data'
+    values=request.form if multipart else body()
+    updates={'title':text(values,'title',200),'updatedAt':now()}
+    if multipart and request.files.get('file'):
+        filename,content=learning_upload(request.files['file'])
+        updates.update(filename=filename,size=len(content),content=base64.b64encode(content).decode('ascii'))
+    db().learning_files.update_one({'fileId':fid},{'$set':updates})
+    return ok(file_metadata(require(db(),'learning_files','fileId',fid)))
+
+
+def learning_upload(upload):
+    filename=secure_filename(upload.filename or '')
+    content=upload.read(3*1024*1024+1)
+    if not filename or not content or len(content)>3*1024*1024:
+        raise Invalid('Choose a nonempty file up to 3 MB.')
+    if filename.lower().endswith('.ipynb'):
+        try:
+            notebook=json.loads(content)
+            if not isinstance(notebook,dict) or notebook.get('nbformat')!=4 or not isinstance(notebook.get('cells'),list) or not isinstance(notebook.get('metadata'),dict):
+                raise ValueError()
+        except (ValueError,UnicodeDecodeError):
+            raise Invalid('Choose a valid Jupyter notebook (.ipynb, version 4).')
+    return filename,content
 
 @api.post('/portal/attendance-requests')
 def attendance_request():
