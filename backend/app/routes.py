@@ -1,5 +1,6 @@
 import os
 import secrets
+import re
 import io
 import zipfile
 import base64
@@ -244,12 +245,37 @@ def class_day():
 def new_test():
     data=body(); batch=text(data,'batchId'); require(db(),'batches','batchId',batch)
     scheduled=day(data.get('scheduledDate',today()))
+    scheduled_time=text(data,'scheduledTime',5,False) or '00:00'
+    opens_at=test_schedule(scheduled,scheduled_time)
     due=day(data['dueDate']) if data.get('dueDate') else None
     if due and due < scheduled: raise Invalid('Due date cannot precede the scheduled date.')
     record=dict(testId=uid(),batchId=batch,testName=text(data,'testName'),description=text(data,'description',2000,False),
-                scheduledDate=scheduled,dueDate=due,createdAt=now())
+                scheduledDate=scheduled,scheduledTime=scheduled_time,scheduledAt=opens_at,dueDate=due,createdAt=now())
     db().tests.insert_one(record)
     return ok(public(record),201)
+
+def test_schedule(date_value,time_value):
+    day(date_value)
+    if not isinstance(time_value,str) or not re.fullmatch(r'(?:[01][0-9]|2[0-3]):[0-5][0-9]',time_value):
+        raise Invalid('Choose a valid test time in HH:MM format (IST).')
+    return datetime.fromisoformat(date_value+'T'+time_value).replace(tzinfo=ZoneInfo('Asia/Kolkata')).astimezone(timezone.utc).isoformat()
+
+@api.patch('/tests/<tid>')
+def reschedule_test(tid):
+    old=require(db(),'tests','testId',tid)
+    data=body()
+    date_value=day(data.get('scheduledDate',old['scheduledDate']))
+    time_value=data.get('scheduledTime',old.get('scheduledTime','00:00'))
+    opens_at=test_schedule(date_value,time_value)
+    if old.get('dueDate') and old['dueDate']<date_value:
+        raise Invalid('The scheduled date must be on or before the due date.')
+    if db().class_days.find_one({'testId':tid,'submittedAt':{'$exists':True}}):
+        raise Invalid('A test with submitted test-day attendance cannot be rescheduled.')
+    values=dict(scheduledDate=date_value,scheduledTime=time_value,scheduledAt=opens_at,updatedAt=now())
+    with db().transaction():
+        db().tests.update_one({'testId':tid},{'$set':values})
+        audit(db(),session['userId'],'test.reschedule',old,dict(old,**values))
+    return ok(require(db(),'tests','testId',tid))
 
 @api.post('/tests/<tid>/files')
 def upload_test_file(tid):
@@ -437,6 +463,44 @@ def portal_classes():
     return [d for d in rows(db().class_days) if d.get('submittedAt') and d.get('kind') in ('class', 'test')
             and any(eligible(s, d['batchId'], d['date']) for s in students)]
 
+def assigned_portal_test(test,students):
+    return any(s['batchId']==test['batchId'] and eligible(s,test['batchId'],test['scheduledDate']) for s in students)
+
+def student_test_schedule(test):
+    return test.get('scheduledAt') or test_schedule(test['scheduledDate'],test.get('scheduledTime','00:00'))
+
+def portal_test_list():
+    students=portal_students()
+    stamp=datetime.fromisoformat(now())
+    result=[]
+    for test in rows(db().tests):
+        if not assigned_portal_test(test,students): continue
+        opens_at=student_test_schedule(test)
+        available=stamp>=datetime.fromisoformat(opens_at)
+        item={key:test.get(key) for key in ('testId','batchId','testName','scheduledDate','dueDate')}
+        item.update(scheduledTime=test.get('scheduledTime','00:00'),scheduledAt=opens_at,available=available)
+        # Do not expose paper names, IDs, sizes or descriptions before release.
+        if available:
+            item['description']=test.get('description','')
+            item['files']=[file_metadata(f) for f in rows(db().test_files,{'testId':test['testId']})]
+        result.append(item)
+    return sorted(result,key=lambda t:t['scheduledAt'])
+
+@api.get('/portal/tests')
+def portal_tests():
+    return ok(dict(tests=portal_test_list(),serverTime=now()))
+
+@api.get('/portal/tests/<tid>/files/<fid>')
+def portal_test_download(tid,fid):
+    test=require(db(),'tests','testId',tid)
+    if not assigned_portal_test(test,portal_students()):
+        return jsonify(error={'message':'Test access denied.'}),403
+    if datetime.fromisoformat(now())<datetime.fromisoformat(student_test_schedule(test)):
+        return jsonify(error={'message':'Question papers become available at the scheduled test time.'}),403
+    record=require(db(),'test_files','fileId',fid)
+    if record['testId']!=tid: raise Invalid('This paper does not belong to this test.')
+    return send_file(io.BytesIO(base64.b64decode(record['content'])),mimetype='application/octet-stream',as_attachment=True,download_name=record['filename'])
+
 def file_metadata(record):
     return {k:v for k,v in record.items() if k not in ('content','_id')}
 
@@ -480,7 +544,7 @@ def portal():
     students=portal_students(); batches=portal_batches()
     return ok(dict(students=students,batches=[b for b in rows(db().batches) if b['batchId'] in batches],
         classes=portal_classes(),
-        tests=[t for t in rows(db().tests) if t['batchId'] in batches],
+        tests=portal_test_list(),
         files=[file_metadata(f) for f in rows(db().learning_files) if f['batchId'] in batches and (f['kind']=='notes' or (f['kind']=='submission' and f.get('email')==students[0]['email']))],
         requests=[r for r in rows(db().attendance_requests) if r['email']==students[0]['email']],
         attendance=[a for a in rows(db().attendance) if a['studentId'] in {s['studentId'] for s in students}]))

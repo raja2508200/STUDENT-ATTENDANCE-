@@ -1,7 +1,14 @@
+# Scheduled tests and question papers
+
+- In admin **Tests**, create a test with its assigned batch, calendar date and exact release time in **Asia/Kolkata (IST)**. Upload question papers afterwards; multiple selection and more than 20 files are supported, with 4 MB per file. Files upload individually. Papers can contain more than 20 questions within that size limit.
+- Filter question-paper cards by calendar date, or select another batch using the current batch selector. **Change schedule** updates the release date/time. Tests with submitted test-day attendance cannot be rescheduled.
+- Student **Tests** displays only tests assigned to their batch and enrollment dates. Before release, it displays the test title and exact schedule. Paper names, IDs, sizes and downloads are withheld by the server. At release, the page refreshes automatically and exposes the downloadable papers; direct download URLs enforce the same server time and batch checks.
+- Example: **21 December 2026, 3:00 PM IST** releases at **09:30 UTC**. Existing tests without a time use midnight IST on their saved scheduled date. Legacy API clients that omit the time also default to midnight; the admin form requires an explicit time.
+
 # Student workspace and batch notes
 
 - Admin **Logout** is available in the top right corner.
-- Students have separate **Reports**, **Notes**, **Homework**, and **Attendance requests** pages, with a batch selector for their enrolled batches.
+- Students have separate **Reports**, **Tests**, **Notes**, **Homework**, and **Attendance requests** pages, with a batch selector for their enrolled batches.
 - **Reports** shows finalized attendance, present/absent totals, attendance percentage, covered topics and request status. Approved requests appear as Present.
 - **Notes** shows all notes uploaded for the selected student batch, including notes not yet selected on a class register. Notes from other batches and other students' homework remain private.
 - **Homework** accepts daily uploads in any supported file format, up to 20 selected files with 3 MB per file. Each upload records the batch and homework date. Students may upload homework for a present day or a day without finalized attendance. Uploading homework does not send an attendance request.
