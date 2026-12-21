@@ -1,3 +1,11 @@
+# Batch notes and homework attendance approval
+
+- **Notes** replaces the trainer Learning page. Select a batch and upload multiple notes (up to 20 selected files; 3 MB per file), rename, replace or delete them. PDF, IPYNB and other file formats are supported. Selected files upload individually to keep each request small.
+- In **Attendance**, mark every student, select the notes covered that date, choose whether homework is required, then save. Saving publishes those notes to eligible students. Reports and Excel/CSV exports include saved topic titles, filenames and the homework requirement; deleting or replacing notes does not erase saved report names.
+- Students sign in with their email and saved mobile number. Their workspace lists published class notes by batch/date. Absent students can submit an attendance request for a finalized class, with a homework file required when the trainer selected Yes.
+- The trainer opens **Attendance requests**, selects the batch, downloads the attached homework and approves or rejects it. Approval marks the student Present for the requested date and preserves the class notes/homework setting with an audit entry. Uploading homework alone never changes attendance.
+- Existing draft notes become available to students when selected on a saved class register. Deleted files remain listed by name in class history but cannot be downloaded.
+
 # Database student portal update
 
 The default workflow uses the database; Google authorization is no longer needed for registration or the student portal. Legacy Google integration endpoints remain for compatibility.

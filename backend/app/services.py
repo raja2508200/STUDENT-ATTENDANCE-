@@ -49,6 +49,9 @@ def save_attendance(db, data, actor, use_transactions=True):
         raise Invalid('Attendance cannot be submitted for a future date.')
     class_day = db.class_days.find_one({'batchId': batch, 'date': date})
     completed_notes = (class_day or {}).get('completedNotes', [])
+    homework_required = data.get('homeworkRequired', (class_day or {}).get('homeworkRequired', False))
+    if not isinstance(homework_required, bool):
+        raise Invalid('Choose whether homework is required.')
     if 'completedNoteIds' in data:
         note_ids = data['completedNoteIds']
         if not isinstance(note_ids, list) or any(not isinstance(n, str) for n in note_ids) or len(note_ids) != len(set(note_ids)):
@@ -94,8 +97,8 @@ def save_attendance(db, data, actor, use_transactions=True):
         def persist(mongo_session=None):
             options={'session':mongo_session} if mongo_session else {}
             db.attendance.bulk_write(operations, ordered=True, **options)
-            audit(db, actor, 'attendance.save', previous, dict(batchId=batch, date=date, marks=marks, completedNotes=completed_notes), reason, mongo_session)
-            db.class_days.update_one({'batchId': batch, 'date': date}, {'$set': dict(submittedAt=stamp, completedNotes=completed_notes, **({'participantIds': list(marks)} if lock.get('kind') == 'test' else {})), '$inc': {'version': 1}}, **options)
+            audit(db, actor, 'attendance.save', previous, dict(batchId=batch, date=date, marks=marks, completedNotes=completed_notes, homeworkRequired=homework_required), reason, mongo_session)
+            db.class_days.update_one({'batchId': batch, 'date': date}, {'$set': dict(submittedAt=stamp, completedNotes=completed_notes, homeworkRequired=homework_required, **({'participantIds': list(marks)} if lock.get('kind') == 'test' else {})), '$inc': {'version': 1}}, **options)
         if use_transactions:
             with db.transaction():
                 persist()
@@ -133,11 +136,12 @@ def reports(db, filters):
         if d['kind'] in ('class', 'test'):
             attendance_rows.extend(dict(date=d['date'], batch=batches.get(d['batchId']), batchId=d['batchId'],
                 studentId=s['studentId'], fullName=s['fullName'], mobileNumber=s['mobileNumber'],
-                email=s['email'], status=s['attendanceStatus']) for s in ss
+                email=s['email'], status=s['attendanceStatus'], coveredNotes=', '.join(n.get('title', '') + ' (' + n.get('filename', '') + ')' for n in d.get('completedNotes', [])), homeworkRequired=d.get('homeworkRequired', False)) for s in ss
                 if s['attendanceStatus'] in ('present', 'absent') and (not status or s['attendanceStatus'] == status))
         p = sum(s['attendanceStatus'] == 'present' for s in ss)
         a = sum(s['attendanceStatus'] == 'absent' for s in ss)
         daily.append(dict(date=d['date'], batch=batches.get(d['batchId']), batchId=d['batchId'], kind=d['kind'],
+            coveredNotes=', '.join(n.get('title', '') + ' (' + n.get('filename', '') + ')' for n in d.get('completedNotes', [])), homeworkRequired=d.get('homeworkRequired', False),
             total=p+a, present=p, absent=a, unmarked=len(ss)-p-a if d['kind'] in ('class', 'test') else 0,
             attendanceRate=round(100*p/(p+a), 2) if p+a and d['kind'] in ('class', 'test') else None,
             absentNames=', '.join(s['fullName'] for s in ss if s['attendanceStatus']=='absent')))

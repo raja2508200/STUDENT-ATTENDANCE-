@@ -432,6 +432,14 @@ def portal_students():
 def portal_batches():
     return {s['batchId'] for s in portal_students()}
 
+def portal_classes():
+    students = portal_students()
+    return [d for d in rows(db().class_days) if d.get('submittedAt') and d.get('kind') in ('class', 'test')
+            and any(eligible(s, d['batchId'], d['date']) for s in students)]
+
+def published_note_ids():
+    return {n['fileId'] for d in portal_classes() for n in d.get('completedNotes', [])}
+
 def file_metadata(record):
     return {k:v for k,v in record.items() if k not in ('content','_id')}
 
@@ -473,9 +481,11 @@ def import_students():
 @api.get('/portal')
 def portal():
     students=portal_students(); batches=portal_batches()
+    published = published_note_ids()
     return ok(dict(students=students,batches=[b for b in rows(db().batches) if b['batchId'] in batches],
+        classes=portal_classes(),
         tests=[t for t in rows(db().tests) if t['batchId'] in batches],
-        files=[file_metadata(f) for f in rows(db().learning_files) if f['batchId'] in batches and (f['kind']!='submission' or f.get('email')==students[0]['email'])],
+        files=[file_metadata(f) for f in rows(db().learning_files) if f['batchId'] in batches and (f['fileId'] in published or (f['kind']=='submission' and f.get('email')==students[0]['email']))],
         requests=[r for r in rows(db().attendance_requests) if r['email']==students[0]['email']],
         attendance=[a for a in rows(db().attendance) if a['studentId'] in {s['studentId'] for s in students}]))
 
@@ -491,13 +501,17 @@ def learning_files():
     if kind not in ('notes','questions','homework','submission'): raise Invalid('Invalid file category.')
     test_id=request.form.get('testId','')
     if test_id and require(db(),'tests','testId',test_id)['batchId']!=batch: raise Invalid('Test belongs to a different batch.')
-    upload=request.files.get('file')
-    if not upload: raise Invalid('Select a file.')
-    filename,content=learning_upload(upload)
-    record=dict(fileId=uid(),batchId=batch,kind=kind,testId=test_id,title=request.form.get('title','')[:200],filename=filename,size=len(content),createdAt=now(),content=base64.b64encode(content).decode('ascii'))
-    if student: record['email']=portal_students()[0]['email']
-    db().learning_files.insert_one(record)
-    return ok(file_metadata(record),201)
+    uploads=request.files.getlist('file')
+    if not uploads or len(uploads)>20: raise Invalid('Select between 1 and 20 files.')
+    records=[]
+    with db().transaction():
+        for upload in uploads:
+            filename,content=learning_upload(upload)
+            record=dict(fileId=uid(),batchId=batch,kind=kind,testId=test_id,title=request.form.get('title','')[:200] or filename,filename=filename,size=len(content),createdAt=now(),content=base64.b64encode(content).decode('ascii'))
+            if student: record['email']=portal_students()[0]['email']
+            db().learning_files.insert_one(record)
+            records.append(file_metadata(record))
+    return ok(records[0] if len(records)==1 else records,201)
 
 @api.get('/learning/files/<fid>')
 @api.get('/portal/files/<fid>')
@@ -505,6 +519,8 @@ def learning_download(fid):
     record=require(db(),'learning_files','fileId',fid)
     if session.get('studentId') and (record['batchId'] not in portal_batches() or (record['kind']=='submission' and record.get('email')!=portal_students()[0]['email'])):
         return jsonify(error={'message':'File access denied.'}),403
+    if session.get('studentId') and record['kind']!='submission' and fid not in published_note_ids():
+        return jsonify(error={'message':'These notes have not been covered in your classes yet.'}),403
     return send_file(io.BytesIO(base64.b64decode(record['content'])),mimetype='application/octet-stream',as_attachment=True,download_name=record['filename'])
 
 @api.delete('/learning/files/<fid>')
@@ -542,12 +558,27 @@ def learning_upload(upload):
 
 @api.post('/portal/attendance-requests')
 def attendance_request():
-    data=body(); batch=text(data,'batchId'); date=day(data.get('date'))
+    multipart=request.mimetype=='multipart/form-data'
+    data=request.form if multipart else body(); batch=text(data,'batchId'); date=day(data.get('date'))
     student=next((s for s in portal_students() if s['batchId']==batch),None)
     if not student or not eligible(student,batch,date) or date>today(): raise Invalid('Select an eligible class date.')
     with db().transaction():
+        calendar=db().class_days.find_one({'batchId':batch,'date':date}) or {}
+        mark=db().attendance.find_one({'batchId':batch,'attendanceDate':date,'studentId':student['studentId']}) or {}
+        if not calendar.get('submittedAt') or calendar.get('kind') not in ('class','test') or mark.get('status')!='absent':
+            raise Invalid('Attendance requests are available only for a submitted class where you were absent.')
+        upload=request.files.get('file') if multipart else None
+        if calendar.get('homeworkRequired') and not upload:
+            raise Invalid('Upload your homework for this class before requesting attendance.')
         if db().attendance_requests.find_one({'studentId':student['studentId'],'date':date}): raise Invalid('A request already exists for this date.')
         record=dict(requestId=uid(),studentId=student['studentId'],email=student['email'],fullName=student['fullName'],batchId=batch,date=date,status='pending',createdAt=now())
+        if upload:
+            filename,content=learning_upload(upload)
+            submission=dict(fileId=uid(),batchId=batch,kind='submission',email=student['email'],date=date,requestId=record['requestId'],title=filename,filename=filename,size=len(content),createdAt=now(),content=base64.b64encode(content).decode('ascii'))
+            db().learning_files.insert_one(submission)
+            record['homework']=file_metadata(submission)
+        record['completedNotes']=calendar.get('completedNotes',[])
+        record['homeworkRequired']=calendar.get('homeworkRequired',False)
         db().attendance_requests.insert_one(record)
     return ok(record,201)
 

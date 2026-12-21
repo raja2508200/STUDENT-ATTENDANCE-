@@ -1,5 +1,7 @@
 
 def test_student_portal(client,app,batch,student):
+    from app.models import today
+    assert client.put('/api/attendance',json={'batchId':batch,'date':today(),'marks':{student['studentId']:'absent'}}).status_code==200
     client.post('/api/auth/logout')
     csrf=client.get('/api/auth/csrf').json['data']['csrfToken']
     result=client.post('/api/auth/login',json={'email':student['email'],'password':student['mobileNumber']},headers={'X-CSRF-Token':csrf})
