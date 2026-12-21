@@ -11,7 +11,7 @@ def test_student_portal(client,app,batch,student):
     assert client.get('/api/students').status_code==403
     assert client.get('/api/portal').status_code==200
     import io
-    result=client.post('/api/portal/files',data={'batchId':batch,'file':(io.BytesIO(b'answer'),'homework.txt')})
+    result=client.post('/api/portal/files',data={'batchId':batch,'date':today(),'file':(io.BytesIO(b'answer'),'homework.txt')})
     assert result.status_code==201
     fid=result.json['data']['fileId']
     assert client.get('/api/portal/files/'+fid).data==b'answer'

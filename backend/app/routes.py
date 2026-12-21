@@ -437,9 +437,6 @@ def portal_classes():
     return [d for d in rows(db().class_days) if d.get('submittedAt') and d.get('kind') in ('class', 'test')
             and any(eligible(s, d['batchId'], d['date']) for s in students)]
 
-def published_note_ids():
-    return {n['fileId'] for d in portal_classes() for n in d.get('completedNotes', [])}
-
 def file_metadata(record):
     return {k:v for k,v in record.items() if k not in ('content','_id')}
 
@@ -481,11 +478,10 @@ def import_students():
 @api.get('/portal')
 def portal():
     students=portal_students(); batches=portal_batches()
-    published = published_note_ids()
     return ok(dict(students=students,batches=[b for b in rows(db().batches) if b['batchId'] in batches],
         classes=portal_classes(),
         tests=[t for t in rows(db().tests) if t['batchId'] in batches],
-        files=[file_metadata(f) for f in rows(db().learning_files) if f['batchId'] in batches and (f['fileId'] in published or (f['kind']=='submission' and f.get('email')==students[0]['email']))],
+        files=[file_metadata(f) for f in rows(db().learning_files) if f['batchId'] in batches and (f['kind']=='notes' or (f['kind']=='submission' and f.get('email')==students[0]['email']))],
         requests=[r for r in rows(db().attendance_requests) if r['email']==students[0]['email']],
         attendance=[a for a in rows(db().attendance) if a['studentId'] in {s['studentId'] for s in students}]))
 
@@ -497,6 +493,11 @@ def learning_files():
     batch=request.form.get('batchId',''); require(db(),'batches','batchId',batch)
     student=bool(session.get('studentId'))
     if student and batch not in portal_batches(): return jsonify(error={'message':'Batch access denied.'}),403
+    homework_date=None
+    if student:
+        homework_date=day(request.form.get('date'))
+        if homework_date>today() or not any(s['batchId']==batch and eligible(s,batch,homework_date) for s in portal_students()):
+            raise Invalid('Select an eligible homework date, no later than today.')
     kind='submission' if student else request.form.get('kind','notes')
     if kind not in ('notes','questions','homework','submission'): raise Invalid('Invalid file category.')
     test_id=request.form.get('testId','')
@@ -508,7 +509,7 @@ def learning_files():
         for upload in uploads:
             filename,content=learning_upload(upload)
             record=dict(fileId=uid(),batchId=batch,kind=kind,testId=test_id,title=request.form.get('title','')[:200] or filename,filename=filename,size=len(content),createdAt=now(),content=base64.b64encode(content).decode('ascii'))
-            if student: record['email']=portal_students()[0]['email']
+            if student: record.update(email=portal_students()[0]['email'],date=homework_date)
             db().learning_files.insert_one(record)
             records.append(file_metadata(record))
     return ok(records[0] if len(records)==1 else records,201)
@@ -519,8 +520,8 @@ def learning_download(fid):
     record=require(db(),'learning_files','fileId',fid)
     if session.get('studentId') and (record['batchId'] not in portal_batches() or (record['kind']=='submission' and record.get('email')!=portal_students()[0]['email'])):
         return jsonify(error={'message':'File access denied.'}),403
-    if session.get('studentId') and record['kind']!='submission' and fid not in published_note_ids():
-        return jsonify(error={'message':'These notes have not been covered in your classes yet.'}),403
+    if session.get('studentId') and record['kind'] not in ('submission','notes'):
+        return jsonify(error={'message':'File access denied.'}),403
     return send_file(io.BytesIO(base64.b64decode(record['content'])),mimetype='application/octet-stream',as_attachment=True,download_name=record['filename'])
 
 @api.delete('/learning/files/<fid>')
@@ -568,7 +569,15 @@ def attendance_request():
         if not calendar.get('submittedAt') or calendar.get('kind') not in ('class','test') or mark.get('status')!='absent':
             raise Invalid('Attendance requests are available only for a submitted class where you were absent.')
         upload=request.files.get('file') if multipart else None
-        if calendar.get('homeworkRequired') and not upload:
+        file_ids=data.get('homeworkFileIds',[]) if not multipart else []
+        if not isinstance(file_ids,list) or any(not isinstance(fid,str) for fid in file_ids) or len(file_ids)!=len(set(file_ids)) or len(file_ids)>100:
+            raise Invalid('Select valid homework files.')
+        homework=[]
+        for fid in file_ids:
+            submitted=db().learning_files.find_one({'fileId':fid,'batchId':batch,'date':date,'kind':'submission','email':student['email']})
+            if not submitted: raise Invalid('Homework must be your own upload for this batch and class date.')
+            homework.append(file_metadata(submitted))
+        if calendar.get('homeworkRequired') and not upload and not homework:
             raise Invalid('Upload your homework for this class before requesting attendance.')
         if db().attendance_requests.find_one({'studentId':student['studentId'],'date':date}): raise Invalid('A request already exists for this date.')
         record=dict(requestId=uid(),studentId=student['studentId'],email=student['email'],fullName=student['fullName'],batchId=batch,date=date,status='pending',createdAt=now())
@@ -576,7 +585,10 @@ def attendance_request():
             filename,content=learning_upload(upload)
             submission=dict(fileId=uid(),batchId=batch,kind='submission',email=student['email'],date=date,requestId=record['requestId'],title=filename,filename=filename,size=len(content),createdAt=now(),content=base64.b64encode(content).decode('ascii'))
             db().learning_files.insert_one(submission)
-            record['homework']=file_metadata(submission)
+            homework.append(file_metadata(submission))
+        if homework:
+            record['homework']=homework[0]
+            record['homeworkFiles']=homework
         record['completedNotes']=calendar.get('completedNotes',[])
         record['homeworkRequired']=calendar.get('homeworkRequired',False)
         db().attendance_requests.insert_one(record)

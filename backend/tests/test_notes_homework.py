@@ -1,4 +1,4 @@
-﻿import io
+import io
 from werkzeug.datastructures import MultiDict
 
 
@@ -24,9 +24,9 @@ def test_notes_homework_approval_workflow(client, app, batch, student):
     assert client.put('/api/attendance', json=values).status_code == 200
     sign_in(client, student['email'], student['mobileNumber'])
     portal = client.get('/api/portal').json['data']
-    assert {f['fileId'] for f in portal['files']} == {n['fileId'] for n in notes}
+    assert {f['fileId'] for f in portal['files']} == {n['fileId'] for n in notes} | {hidden['fileId']}
     assert portal['classes'][0]['homeworkRequired'] is True
-    assert client.get('/api/portal/files/'+hidden['fileId']).status_code == 403
+    assert client.get('/api/portal/files/'+hidden['fileId']).status_code == 200
     assert client.get('/api/portal/files/'+foreign_note['fileId']).status_code == 403
     assert client.get('/api/portal/files/'+notes[0]['fileId']).status_code == 200
     request = dict(batchId=batch, date='2020-01-02')

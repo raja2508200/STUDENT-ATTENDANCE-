@@ -1,10 +1,12 @@
-# Batch notes and homework attendance approval
+# Student workspace and batch notes
 
-- **Notes** replaces the trainer Learning page. Select a batch and upload multiple notes (up to 20 selected files; 3 MB per file), rename, replace or delete them. PDF, IPYNB and other file formats are supported. Selected files upload individually to keep each request small.
-- In **Attendance**, mark every student, select the notes covered that date, choose whether homework is required, then save. Saving publishes those notes to eligible students. Reports and Excel/CSV exports include saved topic titles, filenames and the homework requirement; deleting or replacing notes does not erase saved report names.
-- Students sign in with their email and saved mobile number. Their workspace lists published class notes by batch/date. Absent students can submit an attendance request for a finalized class, with a homework file required when the trainer selected Yes.
-- The trainer opens **Attendance requests**, selects the batch, downloads the attached homework and approves or rejects it. Approval marks the student Present for the requested date and preserves the class notes/homework setting with an audit entry. Uploading homework alone never changes attendance.
-- Existing draft notes become available to students when selected on a saved class register. Deleted files remain listed by name in class history but cannot be downloaded.
+- Admin **Logout** is available in the top right corner.
+- Students have separate **Reports**, **Notes**, **Homework**, and **Attendance requests** pages, with a batch selector for their enrolled batches.
+- **Reports** shows finalized attendance, present/absent totals, attendance percentage, covered topics and request status. Approved requests appear as Present.
+- **Notes** shows all notes uploaded for the selected student batch, including notes not yet selected on a class register. Notes from other batches and other students' homework remain private.
+- **Homework** accepts daily uploads in any supported file format, up to 20 selected files with 3 MB per file. Each upload records the batch and homework date. Students may upload homework for a present day or a day without finalized attendance. Uploading homework does not send an attendance request.
+- **Attendance requests** lists only finalized class dates marked Absent. The student sees the homework uploaded for the same batch/date and clicks **Send request** to attach those files. Required homework must be uploaded first. Requests appear in the admin's Attendance requests page for review; approval marks that student Present for the requested class date.
+- Admin **Notes** supports upload, rename, replacement and deletion. In **Attendance**, select the covered notes and whether homework is required. Reports and Excel/CSV exports retain the saved topic names and filenames even after notes are replaced or deleted.
 
 # Database student portal update
 
