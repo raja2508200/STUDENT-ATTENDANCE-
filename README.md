@@ -1,7 +1,7 @@
 # Scheduled tests and question papers
 
-- In admin **Tests**, create a test with its assigned batch, calendar date and exact release time in **Asia/Kolkata (IST)**. Upload question papers afterwards; multiple selection and more than 20 files are supported, with 4 MB per file. Files upload individually. Papers can contain more than 20 questions within that size limit.
-- Filter question-paper cards by calendar date, or select another batch using the current batch selector. **Change schedule** updates the release date/time. Tests with submitted test-day attendance cannot be rescheduled.
+- In admin **Tests**, create a test with its assigned batch, calendar date and exact release time in **Asia/Kolkata (IST)**. Upload PDF question papers directly in the Create Test form, or add more PDFs to an existing test; multiple selection and more than 20 files are supported, with 4 MB per file. Files upload individually. Papers can contain more than 20 questions within that size limit.
+- Question-paper cards show every scheduled test for the current batch. Select another batch using the current batch selector. **Change schedule** updates the release date/time. Tests with submitted test-day attendance cannot be rescheduled.
 - Student **Tests** displays only tests assigned to their batch and enrollment dates. Before release, it displays the test title and exact schedule. Paper names, IDs, sizes and downloads are withheld by the server. At release, the page refreshes automatically and exposes the downloadable papers; direct download URLs enforce the same server time and batch checks.
 - Example: **21 December 2026, 3:00 PM IST** releases at **09:30 UTC**. Existing tests without a time use midnight IST on their saved scheduled date. Legacy API clients that omit the time also default to midnight; the admin form requires an explicit time.
 
