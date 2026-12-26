@@ -545,7 +545,7 @@ def portal():
     return ok(dict(students=students,batches=[b for b in rows(db().batches) if b['batchId'] in batches],
         classes=portal_classes(),
         tests=portal_test_list(),
-        files=[file_metadata(f) for f in rows(db().learning_files) if f['batchId'] in batches and (f['kind']=='notes' or (f['kind']=='submission' and f.get('email')==students[0]['email']))],
+        files=[file_metadata(f) for f in rows(db().learning_files) if f['kind']=='notes' or (f['batchId'] in batches and f['kind']=='submission' and f.get('email')==students[0]['email'])],
         requests=[r for r in rows(db().attendance_requests) if r['email']==students[0]['email']],
         attendance=[a for a in rows(db().attendance) if a['studentId'] in {s['studentId'] for s in students}]))
 
@@ -553,18 +553,20 @@ def portal():
 @api.post('/portal/files')
 def learning_files():
     if request.method=='GET':
-        return ok([file_metadata(f) for f in rows(db().learning_files,{'batchId':request.args.get('batchId')})])
-    batch=request.form.get('batchId',''); require(db(),'batches','batchId',batch)
+        return ok([file_metadata(f) for f in rows(db().learning_files) if f['kind']=='notes' or f.get('batchId')==request.args.get('batchId')])
     student=bool(session.get('studentId'))
+    kind='submission' if student else request.form.get('kind','notes')
+    batch='' if kind=='notes' else request.form.get('batchId','')
+    if kind!='notes': require(db(),'batches','batchId',batch)
     if student and batch not in portal_batches(): return jsonify(error={'message':'Batch access denied.'}),403
     homework_date=None
     if student:
         homework_date=day(request.form.get('date'))
         if homework_date>today() or not any(s['batchId']==batch and eligible(s,batch,homework_date) for s in portal_students()):
             raise Invalid('Select an eligible homework date, no later than today.')
-    kind='submission' if student else request.form.get('kind','notes')
     if kind not in ('notes','questions','homework','submission'): raise Invalid('Invalid file category.')
     test_id=request.form.get('testId','')
+    if kind=='notes': test_id=''
     if test_id and require(db(),'tests','testId',test_id)['batchId']!=batch: raise Invalid('Test belongs to a different batch.')
     uploads=request.files.getlist('file')
     if not uploads or len(uploads)>20: raise Invalid('Select between 1 and 20 files.')
@@ -582,7 +584,7 @@ def learning_files():
 @api.get('/portal/files/<fid>')
 def learning_download(fid):
     record=require(db(),'learning_files','fileId',fid)
-    if session.get('studentId') and (record['batchId'] not in portal_batches() or (record['kind']=='submission' and record.get('email')!=portal_students()[0]['email'])):
+    if session.get('studentId') and record['kind']!='notes' and (record['batchId'] not in portal_batches() or (record['kind']=='submission' and record.get('email')!=portal_students()[0]['email'])):
         return jsonify(error={'message':'File access denied.'}),403
     if session.get('studentId') and record['kind'] not in ('submission','notes'):
         return jsonify(error={'message':'File access denied.'}),403

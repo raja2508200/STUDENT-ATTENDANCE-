@@ -40,9 +40,9 @@ def test_attendance_completed_notes(client, batch, student):
     foreign = upload(client, other_batch).json['data']['fileId']
     homework = upload(client, batch, kind='homework').json['data']['fileId']
     values = dict(batchId=batch, date='2020-01-02', marks={student['studentId']: 'present'})
-    for invalid in ([foreign], [homework], ['missing'], [fid, fid], 'invalid', [{}]):
+    for invalid in ([homework], ['missing'], [fid, fid], 'invalid', [{}]):
         assert client.put('/api/attendance', json=dict(values, completedNoteIds=invalid)).status_code == 422
-    saved = client.put('/api/attendance', json=dict(values, completedNoteIds=[fid]))
+    saved = client.put('/api/attendance', json=dict(values, completedNoteIds=[fid, foreign]))
     assert saved.status_code == 200
     expected = saved.json['data']['classDay']['completedNotes']
     assert expected[0]['fileId'] == fid and expected[0]['title'] == 'Loops'
@@ -53,3 +53,22 @@ def test_attendance_completed_notes(client, batch, student):
     assert client.put('/api/attendance', json=dict(correction, completedNoteIds=[fid])).status_code == 200
     cleared = client.put('/api/attendance', json=dict(correction, completedNoteIds=[]))
     assert cleared.json['data']['classDay']['completedNotes'] == []
+
+
+def test_common_notes_visible_across_batches(client, app, batch, student):
+    from test_notes_homework import sign_in
+    other = client.post('/api/batches', json=dict(name='Other')).json['data']['batchId']
+    common = client.post('/api/learning/files', data=dict(
+        file=(io.BytesIO(b'common notes'), 'common.pdf'))).json['data']
+    assert common['batchId'] == ''
+    legacy = dict(fileId='legacy-note', batchId=other, kind='notes', title='Legacy',
+                  filename='legacy.pdf', size=6, content='bGVnYWN5')
+    app.extensions['db'].learning_files.insert_one(legacy)
+    for selected in (batch, other):
+        files = client.get('/api/learning/files', query_string=dict(batchId=selected)).json['data']
+        assert {common['fileId'], 'legacy-note'} <= {f['fileId'] for f in files}
+    sign_in(client, student['email'], student['mobileNumber'])
+    files = client.get('/api/portal').json['data']['files']
+    assert {common['fileId'], 'legacy-note'} <= {f['fileId'] for f in files}
+    assert client.get('/api/portal/files/' + common['fileId']).data == b'common notes'
+    assert client.get('/api/portal/files/legacy-note').data == b'legacy'

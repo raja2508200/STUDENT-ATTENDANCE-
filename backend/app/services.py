@@ -59,13 +59,13 @@ def save_attendance(db, data, actor, use_transactions=True):
         saved_notes = {n['fileId']: n for n in completed_notes}
         completed_notes = []
         for fid in note_ids:
-            note = db.learning_files.find_one({'fileId': fid, 'batchId': batch, 'kind': 'notes'})
+            note = db.learning_files.find_one({'fileId': fid, 'kind': 'notes'})
             if note:
                 completed_notes.append(dict(fileId=fid, title=note.get('title') or note['filename'], filename=note['filename']))
             elif fid in saved_notes:
                 completed_notes.append(saved_notes[fid])
             else:
-                raise Invalid('Completed notes must belong to this batch and use the Notes category.')
+                raise Invalid('Select an existing file from the Notes category.')
     if class_day and class_day.get('kind') not in ('class', 'test'):
         raise Invalid('This is a holiday or non-class day.')
     students = roster(db, batch, date)
