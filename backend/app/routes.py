@@ -549,6 +549,20 @@ def portal():
         requests=[r for r in rows(db().attendance_requests) if r['email']==students[0]['email']],
         attendance=[a for a in rows(db().attendance) if a['studentId'] in {s['studentId'] for s in students}]))
 
+@api.get('/homework')
+def homework_submissions():
+    batch=request.args.get('batchId','')
+    require(db(),'batches','batchId',batch)
+    students={s['email'].lower():s for s in rows(db().students)}
+    submissions=[]
+    for record in rows(db().learning_files,{'batchId':batch,'kind':'submission'}):
+        item=file_metadata(record)
+        student=students.get(record.get('email','').lower(),{})
+        item['fullName']=student.get('fullName',record.get('email','Unknown student'))
+        submissions.append(item)
+    return ok(submissions)
+
+
 @api.route('/learning/files',methods=['GET','POST'])
 @api.post('/portal/files')
 def learning_files():

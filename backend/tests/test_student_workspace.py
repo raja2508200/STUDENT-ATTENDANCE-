@@ -60,3 +60,21 @@ def test_daily_homework_then_absence_request(client, app, batch, student):
     portal = client.get('/api/portal').json['data']
     assert next(a for a in portal['attendance'] if a['attendanceDate']=='2020-01-02')['status'] == 'present'
     assert portal['requests'][0]['status'] == 'approved'
+
+
+def test_admin_homework_lists_all_uploads_by_batch(client, app, batch, student):
+    foreign = client.post('/api/batches', json={'name': 'Other batch'}).json['data']['batchId']
+    sign_in(client, student['email'], student['mobileNumber'])
+    uploaded = upload_homework(client, batch, '2020-01-04').json['data']
+    assert client.get('/api/homework?batchId='+batch).status_code == 403
+    sign_in(client, 'trainer@example.com', 'correct-password')
+    submissions = client.get('/api/homework?batchId='+batch).json['data']
+    assert len(submissions) == 1
+    assert submissions[0]['fileId'] == uploaded['fileId']
+    assert submissions[0]['fullName'] == student['fullName']
+    assert submissions[0]['email'] == student['email']
+    assert submissions[0]['date'] == '2020-01-04'
+    assert 'content' not in submissions[0]
+    assert client.get('/api/homework?batchId='+foreign).json['data'] == []
+    assert client.get('/api/attendance-requests?batchId='+batch).json['data'] == []
+    assert client.get('/api/learning/files/'+uploaded['fileId']).data == b'completed work'
