@@ -13,7 +13,7 @@ export default function Learning(){
  </section>
 }
 
-export function Homework({batch}){
+export function Homework({batch,batches,selectBatch}){
  const [files,setFiles]=useState(null),[error,setError]=useState(''),[student,setStudent]=useState(''),[date,setDate]=useState(''),[refresh,setRefresh]=useState(0);
  useEffect(()=>{
   let active=true;
@@ -25,7 +25,7 @@ export function Homework({batch}){
  const students=[...new Map((files||[]).map(f=>[f.email,f.fullName])).entries()].sort((a,b)=>a[1].localeCompare(b[1]));
  const visible=(files||[]).filter(f=>(!student||f.email===student)&&(!date||f.date===date)).sort((a,b)=>(b.date||'').localeCompare(a.date||'')||b.createdAt.localeCompare(a.createdAt));
  return <section className="panel"><div className="section-heading"><div><h2>Student homework</h2><p>All homework uploads for the selected batch, from present and absent students. Download each file to check the work. Attendance approvals are handled separately in Attendance requests.</p></div><button className="btn secondary" onClick={()=>setRefresh(v=>v+1)} disabled={!files&&!error}>Refresh</button></div>
- <div className="toolbar wrap"><label className="field">Student<select value={student} onChange={e=>setStudent(e.target.value)}><option value="">All students</option>{students.map(([email,name])=><option key={email} value={email}>{name} ({email})</option>)}</select></label><label className="field">Homework date<input type="date" value={date} onChange={e=>setDate(e.target.value)}/></label><button className="btn secondary" onClick={()=>{setStudent('');setDate('')}}>Clear filters</button></div>
+ <div className="toolbar wrap"><label className="field">Batch<select value={batch} onChange={e=>selectBatch(e.target.value)}>{batches.map(b=><option key={b.batchId} value={b.batchId}>{b.name}</option>)}</select></label><label className="field">Student<select value={student} onChange={e=>setStudent(e.target.value)}><option value="">All students</option>{students.map(([email,name])=><option key={email} value={email}>{name} ({email})</option>)}</select></label><label className="field">Homework date<input type="date" value={date} onChange={e=>setDate(e.target.value)}/></label><button className="btn secondary" onClick={()=>{setStudent('');setDate('')}}>Clear filters</button></div>
  {error?<p className="error" role="alert">{error}</p>:files===null?<p>Loading homework...</p>:<><p className="muted" role="status">{visible.length} files from {new Set(visible.map(f=>f.email)).size} students</p>{!visible.length?<p>{files.length?'No homework matches these filters.':'No homework uploaded in this batch yet.'}</p>:<div className="table-scroll"><table><thead><tr>{['Student','Homework date','Homework file','Uploaded (IST)'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{visible.map(f=><tr key={f.fileId}><td><strong>{f.fullName}</strong><small>{f.email}</small></td><td>{f.date||'No date recorded'}</td><td><a href={'/api/learning/files/'+f.fileId}>{f.title||f.filename}{f.title&&f.title!==f.filename?` (${f.filename})`:''}</a><small>{Math.ceil(f.size/1024)} KB</small></td><td>{new Date(f.createdAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})}</td></tr>)}</tbody></table></div>}</>}
  </section>
 }
